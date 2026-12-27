@@ -1,0 +1,4 @@
+# JanSahayak Python Dependencies (for the transferable Flask port in ./flask_port/)
+# Note: The live full-stack application runs on Node.js + Express + Vite + React;
+# install Node dependencies from package.json via `npm install`.
+-r flask_port/requirements.txt
