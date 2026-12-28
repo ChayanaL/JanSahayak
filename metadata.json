@@ -1,5 +1,5 @@
 {
-  "name": "JanSahayak",
+  "name": "Janasahayaka",
   "description": "Bilingual English & Kannada AI-powered government scheme assistance system for Central and Karnataka public services with voice interaction.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

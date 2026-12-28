@@ -35,6 +35,7 @@ import type {
   Scheme,
   ServerSpeechCapabilities,
 } from '../types/scheme.ts';
+import { getSafeHttpUrl } from '../utils/url.ts';
 
 interface VoiceAssistantProps {
   language: Language;
@@ -795,15 +796,19 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
                               <span>{copy.viewDetails}</span>
                               <ArrowUpRight className="w-3.5 h-3.5" />
                             </button>
-                            <a
-                              href={scheme.official_application_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-medium text-[#1A1A18] hover:underline"
-                            >
-                              <span>{copy.officialPortal}</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
+                            {getSafeHttpUrl(scheme.official_application_url) ? (
+                              <a
+                                href={getSafeHttpUrl(scheme.official_application_url)!}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-[#1A1A18] hover:underline"
+                              >
+                                <span>{copy.officialPortal}</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : (
+                              <span className="text-xs text-[#78716C]">{copy.officialLinkUnavailable}</span>
+                            )}
                           </div>
                         </div>
                       );

@@ -204,3 +204,32 @@ export interface CloudSttResponse {
   detectedLanguageCode?: string;
 }
 
+export interface MonitorSource {
+  id: number;
+  source_url: string;
+  source_name: string;
+  content_hash: string | null;
+  last_checked_at: string | null;
+  last_changed_at: string | null;
+  last_status: string;
+  created_at: string;
+}
+
+export interface MonitorCheckResultItem {
+  source: string;
+  status: 'changed' | 'unchanged' | 'error';
+  message?: string;
+}
+
+export interface MonitorUpdateCandidate {
+  id: number;
+  source_id: number;
+  source_name: string;
+  source_title: string;
+  source_url: string;
+  content_hash: string;
+  summary: string | null;
+  status: 'pending' | 'reviewed' | 'dismissed';
+  detected_at: string;
+}
+

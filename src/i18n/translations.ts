@@ -2,7 +2,7 @@ import type { Language } from '../types/scheme.ts';
 
 export const UI_TEXT = {
   en: {
-    brand: 'JanSahayak',
+    brand: 'Janasahayaka',
     navHome: 'Home',
     navSchemes: 'Schemes',
     navEligibility: 'Eligibility',
@@ -34,7 +34,7 @@ export const UI_TEXT = {
     onlineNotice:
       'Primary bilingual speech uses Gnani AI (Prisma STT & Timbre v2.5 TTS) on the server without requiring Windows or browser Kannada voice packs. An active internet connection and GNANI_API_KEY are required for Gnani speech services; text input always works offline/locally.',
     disclaimerBanner:
-      'Information Assistance Only: JanSahayak is not a government authority. Final eligibility and approvals are determined solely by the concerned department.',
+      'Information Assistance Only: Janasahayaka is not a government authority. Final eligibility and approvals are determined solely by the concerned department.',
     schemesTitle: 'Verified Government Schemes',
     schemesSubtitle:
       'Strictly scoped to Central Government schemes applicable across India and Karnataka State Government schemes.',
@@ -56,7 +56,7 @@ export const UI_TEXT = {
     englishFallbackNote: 'English fallback (verified Kannada translation unavailable)',
     eligibilityTitle: 'Eligibility Checker & Recommendations',
     eligibilitySubtitle:
-      'Enter what support you are looking for along with your profile details. JanSahayak filters first by your requested support and evaluates only relevant schemes.',
+      'Enter what support you are looking for along with your profile details. Janasahayaka filters first by your requested support and evaluates only relevant schemes.',
     checkEligibilityBtn: 'Check Eligibility & Recommend',
     eligPotentiallyEligible: 'Potentially eligible',
     eligNeedsMoreInfo: 'Needs additional information',
@@ -69,9 +69,9 @@ export const UI_TEXT = {
     guidanceTitle: 'Application Guidance & Related Pathways',
     guidanceSubtitle:
       'Step-by-step official instructions, required-document checklists, and department relationships across Central and Karnataka schemes.',
-    aboutTitle: 'About JanSahayak & Data Integrity',
+    aboutTitle: 'About Janasahayaka & Data Integrity',
     aboutText:
-      'JanSahayak is built for rural accessibility, low resource usage, and factual accuracy. We never collect Aadhaar numbers, OTPs, or bank passwords, and we never fabricate benefits or deadlines.',
+      'Janasahayaka is built for rural accessibility, low resource usage, and factual accuracy. We never collect Aadhaar numbers, OTPs, or bank passwords, and we never fabricate benefits or deadlines.',
     adminTitle: 'Administrator Console',
     loading: 'Loading verified scheme records...',
     noResults: 'No schemes match your current filter.',

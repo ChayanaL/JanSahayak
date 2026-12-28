@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, ExternalLink, Search, X } from 'lucide-react';
 import { t } from '../i18n/translations.ts';
 import type { Language, Scheme } from '../types/scheme.ts';
+import { getSafeHttpUrl } from '../utils/url.ts';
 
 interface SchemeBrowserProps {
   schemes: Scheme[];
@@ -46,7 +47,7 @@ export const SchemeBrowser: React.FC<SchemeBrowserProps> = ({
   const [search, setSearch] = useState(externalSearch);
   const [levelFilter, setLevelFilter] = useState<'All' | 'Central' | 'Karnataka State'>('All');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'verified' | 'partial'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'verified' | 'partial' | 'needs_review'>('All');
 
   React.useEffect(() => {
     setSearch(externalSearch);
@@ -132,7 +133,7 @@ export const SchemeBrowser: React.FC<SchemeBrowserProps> = ({
           <div
             role="group"
             aria-label="Government Level Filter"
-            className="inline-flex items-center p-1 bg-[#F8F7F4] border border-[#E5E2DC] rounded-lg shrink-0"
+            className="flex flex-wrap sm:inline-flex items-center p-1 bg-[#F8F7F4] border border-[#E5E2DC] rounded-lg shrink-0"
           >
             {(['All', 'Karnataka State', 'Central'] as const).map((lvl) => (
               <button
@@ -161,7 +162,9 @@ export const SchemeBrowser: React.FC<SchemeBrowserProps> = ({
             <select
               id="scheme-status-filter"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'All' | 'verified' | 'partial')}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'All' | 'verified' | 'partial' | 'needs_review')
+              }
               className="min-h-[44px] px-3 py-2 bg-[#F8F7F4] border border-[#D6D3CD] rounded-lg text-xs font-medium text-[#1A1A18] cursor-pointer"
             >
               <option value="All">
@@ -172,6 +175,9 @@ export const SchemeBrowser: React.FC<SchemeBrowserProps> = ({
               </option>
               <option value="partial">
                 {language === 'kn' ? 'ಭಾಗಶಃ / ಪೋರ್ಟಲ್ ದೃಢೀಕರಣ (Partial)' : 'Partial / Portal-Dependent'}
+              </option>
+              <option value="needs_review">
+                {language === 'kn' ? 'ಪರಿಶೀಲನೆ ಬಾಕಿ (Needs Review)' : 'Needs Review'}
               </option>
             </select>
           </div>
@@ -240,9 +246,10 @@ export const SchemeBrowser: React.FC<SchemeBrowserProps> = ({
                     : 'Needs Review';
             const statusColor =
               scheme.verification_status === 'verified' ? 'text-[#15803D]' : 'text-[#B45309]';
+            const safeApplicationUrl = getSafeHttpUrl(scheme.official_application_url);
+            const safeSourceUrl = getSafeHttpUrl(scheme.official_source_url);
             const showSeparateSource =
-              scheme.official_source_url &&
-              scheme.official_source_url !== scheme.official_application_url;
+              Boolean(safeSourceUrl) && safeSourceUrl !== safeApplicationUrl;
 
             return (
               <article
@@ -298,18 +305,22 @@ export const SchemeBrowser: React.FC<SchemeBrowserProps> = ({
                   </button>
 
                   <div className="flex items-center gap-3">
-                    <a
-                      href={scheme.official_application_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#57534E] hover:text-[#1A1A18] whitespace-nowrap shrink-0"
-                    >
-                      <span>{copy.officialPortal}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                    {showSeparateSource && (
+                    {safeApplicationUrl ? (
                       <a
-                        href={scheme.official_source_url}
+                        href={safeApplicationUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[#57534E] hover:text-[#1A1A18] whitespace-nowrap shrink-0"
+                      >
+                        <span>{copy.officialPortal}</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    ) : (
+                      <span className="text-xs text-[#78716C]">{copy.officialLinkUnavailable}</span>
+                    )}
+                    {showSeparateSource && safeSourceUrl && (
+                      <a
+                        href={safeSourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-xs font-medium text-[#57534E] hover:text-[#1A1A18] whitespace-nowrap shrink-0"

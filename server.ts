@@ -9,6 +9,7 @@ import { importSchemesFromCsv, validateSchemeInput } from './server/services/csv
 import { evaluateSchemeEligibility } from './server/services/eligibility.ts';
 import { evaluateFocusedSchemes, recommendSchemes } from './server/services/recommender.ts';
 import { findRelatedSchemes } from './server/services/retrieval.ts';
+import { checkOfficialSource } from './server/services/schemeUpdateMonitor.ts';
 import {
   getGnaniSpeechCapabilities,
   GnaniApiError,
@@ -24,7 +25,7 @@ export interface AppServerOptions {
 
 export function createJanSahayakApp(options?: AppServerOptions) {
   const app = express();
-  const db = new JanSahayakDB(options?.dbPath);
+  const db = new JanSahayakDB(options?.dbPath ?? (process.env.DB_PATH?.trim() || undefined));
   db.seedIfEmpty();
 
   const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -53,7 +54,8 @@ export function createJanSahayakApp(options?: AppServerOptions) {
     if (!origin) return true; // same-origin / non-browser curl / test
     try {
       const originHost = new URL(origin).host;
-      const forwardedHost = (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host;
+      const rawHost = (req.headers['x-forwarded-host'] as string | undefined) || req.headers.host;
+      const forwardedHost = rawHost?.split(',')[0]?.trim();
       if (!forwardedHost) return false;
       return originHost === forwardedHost;
     } catch {
@@ -408,17 +410,181 @@ export function createJanSahayakApp(options?: AppServerOptions) {
     res.json(summary);
   });
 
+  // --- Scheme Update Monitor ---
+
+  app.get('/api/admin/monitor/sources', requireAdmin, (_req, res) => {
+    const sources = db.db.prepare(`
+      SELECT * FROM scheme_monitor_sources ORDER BY id DESC
+    `).all();
+
+    res.json({ sources });
+  });
+
+  app.post('/api/admin/monitor/sources', requireAdmin, (req, res) => {
+    const { source_url, source_name } = (req.body || {}) as {
+      source_url?: string;
+      source_name?: string;
+    };
+
+    if (!source_url || !source_name) {
+      res.status(400).json({ error: 'Source URL and name are required.' });
+      return;
+    }
+
+    try {
+      const url = new URL(source_url.trim());
+
+      if (
+        url.protocol !== 'https:' ||
+        !(
+          url.hostname === 'gov.in' ||
+          url.hostname.endsWith('.gov.in') ||
+          url.hostname === 'nic.in' ||
+          url.hostname.endsWith('.nic.in')
+        )
+      ) {
+        res.status(400).json({
+          error: 'Only official HTTPS government domains (.gov.in or .nic.in) are allowed.',
+        });
+        return;
+      }
+
+      db.db.prepare(`
+        INSERT INTO scheme_monitor_sources (source_url, source_name)
+        VALUES (?, ?)
+      `).run(url.toString(), source_name.trim());
+
+      res.status(201).json({ ok: true });
+    } catch (error) {
+      res.status(400).json({
+        error: error instanceof Error ? error.message : 'Unable to register source.',
+      });
+    }
+  });
+
+  app.post('/api/admin/monitor/check', requireAdmin, async (_req, res) => {
+    const sources = db.db.prepare(`
+      SELECT * FROM scheme_monitor_sources ORDER BY id
+    `).all() as Array<{
+      id: number;
+      source_url: string;
+      source_name: string;
+      content_hash: string | null;
+    }>;
+
+    const results = [];
+
+    for (const source of sources) {
+      try {
+        const checked = await checkOfficialSource(
+          source.source_url,
+          source.content_hash || undefined,
+        );
+
+        const changed = checked.changed;
+
+        db.db.prepare(`
+          UPDATE scheme_monitor_sources
+          SET content_hash = ?,
+              last_checked_at = ?,
+              last_changed_at = CASE WHEN ? THEN ? ELSE last_changed_at END,
+              last_status = ?
+          WHERE id = ?
+        `).run(
+          checked.contentHash,
+          checked.checkedAt,
+          changed ? 1 : 0,
+          checked.checkedAt,
+          changed ? 'changed' : 'unchanged',
+          source.id,
+        );
+
+        if (changed) {
+          db.db.prepare(`
+            INSERT INTO scheme_update_candidates
+              (source_id, source_title, source_url, content_hash, summary)
+            VALUES (?, ?, ?, ?, ?)
+          `).run(
+            source.id,
+            checked.title,
+            checked.url,
+            checked.contentHash,
+            checked.summary,
+          );
+        }
+
+        results.push({
+          source: source.source_name,
+          status: changed ? 'changed' : 'unchanged',
+        });
+      } catch (error) {
+        db.db.prepare(`
+          UPDATE scheme_monitor_sources
+          SET last_checked_at = ?, last_status = 'error'
+          WHERE id = ?
+        `).run(new Date().toISOString(), source.id);
+
+        results.push({
+          source: source.source_name,
+          status: 'error',
+          message: error instanceof Error ? error.message : 'Check failed.',
+        });
+      }
+    }
+
+    res.json({ results });
+  });
+
+  app.get('/api/admin/monitor/updates', requireAdmin, (_req, res) => {
+    const updates = db.db.prepare(`
+      SELECT c.*, s.source_name
+      FROM scheme_update_candidates c
+      JOIN scheme_monitor_sources s ON s.id = c.source_id
+      WHERE c.status = 'pending'
+      ORDER BY c.detected_at DESC
+    `).all();
+
+    res.json({ updates });
+  });
+
+  app.patch('/api/admin/monitor/updates/:id', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const { status } = (req.body || {}) as { status?: string };
+
+    if (!Number.isInteger(id) || !['reviewed', 'dismissed'].includes(status || '')) {
+      res.status(400).json({ error: 'Valid update ID and status are required.' });
+      return;
+    }
+
+    const result = db.db.prepare(`
+      UPDATE scheme_update_candidates SET status = ? WHERE id = ?
+    `).run(status!, id);
+
+    if (Number(result.changes) === 0) {
+      res.status(404).json({ error: 'Update not found.' });
+      return;
+    }
+
+    res.json({ ok: true });
+  });
+
+
   return { app, db };
 }
 
 async function startServer() {
   const { app } = createJanSahayakApp();
   const port = Number(process.env.PORT) || 3000;
+  const isProduction = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
 
-  if (process.env.NODE_ENV === 'production') {
+  if (isProduction) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API endpoint not found.' });
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
@@ -429,16 +595,16 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
- app.listen(port, '0.0.0.0', () => {
-  const url = `http://localhost:${port}`;
-  console.log(`JanSahayak server running on ${url}`);
+  app.listen(port, '0.0.0.0', () => {
+    const url = `http://localhost:${port}`;
+    console.log(`Janasahayaka server running on ${url}`);
 
-  if (process.env.NODE_ENV !== 'production') {
-    import('node:child_process').then(({ exec }) => {
-      exec(`start "" "${url}"`);
-    });
-  }
-});
+    if (!isProduction && process.platform === 'win32' && !process.env.CI && !process.env.DISABLE_AUTO_OPEN) {
+      import('node:child_process').then(({ exec }) => {
+        exec(`start "" "${url}"`, () => {});
+      });
+    }
+  });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {

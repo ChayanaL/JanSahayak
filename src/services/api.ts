@@ -6,6 +6,9 @@ import type {
   EligibilityEvaluation,
   KnowledgeGraphData,
   Language,
+  MonitorCheckResultItem,
+  MonitorSource,
+  MonitorUpdateCandidate,
   Scheme,
   SchemeInput,
   SchemeRecommendation,
@@ -177,4 +180,86 @@ export async function requestCloudStt(params: {
     body: JSON.stringify(params),
   });
 }
+export async function fetchMonitorSources(token: string): Promise<{ sources: MonitorSource[] }> {
+  const response = await fetch('/api/admin/monitor/sources', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    sources?: MonitorSource[];
+  };
+  if (!response.ok) throw new Error(data.error || 'Failed to fetch monitor sources');
+  return { sources: data.sources ?? [] };
+}
+
+export async function registerMonitorSource(
+  token: string,
+  input: { source_name: string; source_url: string },
+): Promise<{ ok: boolean }> {
+  const response = await fetch('/api/admin/monitor/sources', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    ok?: boolean;
+  };
+  if (!response.ok) throw new Error(data.error || 'Failed to register official source');
+  return { ok: Boolean(data.ok) };
+}
+
+export async function checkMonitorSources(
+  token: string,
+): Promise<{ results: MonitorCheckResultItem[] }> {
+  const response = await fetch('/api/admin/monitor/check', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    results?: MonitorCheckResultItem[];
+  };
+  if (!response.ok) throw new Error(data.error || 'Failed to check official sources');
+  return { results: data.results ?? [] };
+}
+
+export async function fetchMonitorUpdates(
+  token: string,
+): Promise<{ updates: MonitorUpdateCandidate[] }> {
+  const response = await fetch('/api/admin/monitor/updates', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    updates?: MonitorUpdateCandidate[];
+  };
+  if (!response.ok) throw new Error(data.error || 'Failed to fetch monitor updates');
+  return { updates: data.updates ?? [] };
+}
+
+export async function reviewMonitorUpdate(
+  token: string,
+  id: number,
+  status: 'reviewed' | 'dismissed',
+): Promise<{ ok: boolean }> {
+  const response = await fetch(`/api/admin/monitor/updates/${id}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ status }),
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    ok?: boolean;
+  };
+  if (!response.ok) throw new Error(data.error || 'Failed to update review status');
+  return { ok: Boolean(data.ok) };
+}
+
 

@@ -3,6 +3,7 @@ import { ArrowUpRight, CheckSquare, ExternalLink, Network, Square } from 'lucide
 import { t } from '../i18n/translations.ts';
 import { fetchKnowledgeGraph } from '../services/api.ts';
 import type { KnowledgeGraphData, Language, Scheme } from '../types/scheme.ts';
+import { getSafeHttpUrl } from '../utils/url.ts';
 
 interface GuidanceAndGraphProps {
   schemes: Scheme[];
@@ -96,15 +97,19 @@ export const GuidanceAndGraph: React.FC<GuidanceAndGraphProps> = ({
                 </h3>
               </div>
 
-              <a
-                href={activeScheme.official_application_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1E3A8A] text-white text-xs font-semibold rounded-lg hover:bg-[#172D6B] whitespace-nowrap shrink-0"
-              >
-                <span>{copy.officialPortal}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              {getSafeHttpUrl(activeScheme.official_application_url) ? (
+                <a
+                  href={getSafeHttpUrl(activeScheme.official_application_url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1E3A8A] text-white text-xs font-semibold rounded-lg hover:bg-[#172D6B] whitespace-nowrap shrink-0"
+                >
+                  <span>{copy.officialPortal}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : (
+                <span className="text-xs text-[#78716C]">{copy.officialLinkUnavailable}</span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -167,15 +172,19 @@ export const GuidanceAndGraph: React.FC<GuidanceAndGraphProps> = ({
                   ? 'ಪರಿಶೀಲಿಸಿದ ಅಧಿಕೃತ ಸೂಚನೆಗಳು — ಆಧಾರ್/ಬ್ಯಾಂಕ್ ಒಟಿಪಿ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ.'
                   : 'Verified official guidance — never share Aadhaar numbers, OTPs, or bank passwords.'}
               </span>
-              <a
-                href={activeScheme.official_source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#1E3A8A] font-medium hover:underline inline-flex items-center gap-1"
-              >
-                <span>{copy.officialSource}</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              {getSafeHttpUrl(activeScheme.official_source_url) ? (
+                <a
+                  href={getSafeHttpUrl(activeScheme.official_source_url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#1E3A8A] font-medium hover:underline inline-flex items-center gap-1"
+                >
+                  <span>{copy.officialSource}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              ) : (
+                <span className="text-xs text-[#78716C]">{copy.officialLinkUnavailable}</span>
+              )}
             </div>
           </div>
         </div>

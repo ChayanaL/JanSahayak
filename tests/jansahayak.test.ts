@@ -590,4 +590,109 @@ describe('JanSahayak Backend & API Suite', () => {
     assert.equal(UI_TEXT.en.statusPartiallyVerified, 'Partially Verified');
     assert.equal(UI_TEXT.en.statusNeedsReview, 'Needs Review');
   });
+
+  it('enforces auth and domain validation on Scheme Update Monitor endpoints and supports update review', async () => {
+    const unauthRes = await fetch(`${baseUrl}/api/admin/monitor/sources`);
+    assert.equal(unauthRes.status, 401);
+
+    const invalidDomainRes = await fetch(`${baseUrl}/api/admin/monitor/sources`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        source_name: 'Non-Government Site',
+        source_url: 'https://example.com/',
+      }),
+    });
+    assert.equal(invalidDomainRes.status, 400);
+
+    const insecureHttpRes = await fetch(`${baseUrl}/api/admin/monitor/sources`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        source_name: 'Insecure HTTP PIB',
+        source_url: 'http://pib.gov.in/',
+      }),
+    });
+    assert.equal(insecureHttpRes.status, 400);
+
+    for (const src of [
+      { source_name: 'Press Information Bureau (PIB)', source_url: 'https://pib.gov.in/' },
+      { source_name: 'myScheme', source_url: 'https://www.myscheme.gov.in/' },
+    ]) {
+      const regRes = await fetch(`${baseUrl}/api/admin/monitor/sources`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify(src),
+      });
+      assert.equal(regRes.status, 201);
+    }
+
+    const dupRes = await fetch(`${baseUrl}/api/admin/monitor/sources`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        source_name: 'Duplicate PIB',
+        source_url: 'https://pib.gov.in/',
+      }),
+    });
+    assert.equal(dupRes.status, 400);
+
+    const listRes = await fetch(`${baseUrl}/api/admin/monitor/sources`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = (await listRes.json()) as {
+      sources: Array<{ id: number; source_name: string; source_url: string }>;
+    };
+    assert.equal(listBody.sources.length, 2);
+
+    // Seed a pending update candidate to verify listing and review/dismiss transitions
+    const pibSource = listBody.sources.find((s) => s.source_url === 'https://pib.gov.in/');
+    assert.ok(pibSource);
+    const insertCandidate = dbInstance.db
+      .prepare(
+        `INSERT INTO scheme_update_candidates (source_id, source_title, source_url, content_hash, summary)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(pibSource.id, 'PIB Test Scheme Update', 'https://pib.gov.in/', 'abc123hash', 'Test summary');
+    const candidateId = Number(insertCandidate.lastInsertRowid);
+
+    const updatesRes = await fetch(`${baseUrl}/api/admin/monitor/updates`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(updatesRes.status, 200);
+    const updatesBody = (await updatesRes.json()) as {
+      updates: Array<{ id: number; source_title: string; status: string }>;
+    };
+    assert.equal(updatesBody.updates.length, 1);
+    assert.equal(updatesBody.updates[0].id, candidateId);
+
+    const reviewRes = await fetch(`${baseUrl}/api/admin/monitor/updates/${candidateId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ status: 'reviewed' }),
+    });
+    assert.equal(reviewRes.status, 200);
+
+    const afterUpdatesRes = await fetch(`${baseUrl}/api/admin/monitor/updates`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const afterUpdatesBody = (await afterUpdatesRes.json()) as { updates: unknown[] };
+    assert.equal(afterUpdatesBody.updates.length, 0);
+  });
 });

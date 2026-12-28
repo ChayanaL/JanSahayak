@@ -58,3 +58,26 @@ CREATE TABLE IF NOT EXISTS admin_users (
   salt TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS scheme_monitor_sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_url TEXT NOT NULL UNIQUE,
+  source_name TEXT NOT NULL,
+  content_hash TEXT,
+  last_checked_at TEXT,
+  last_changed_at TEXT,
+  last_status TEXT NOT NULL DEFAULT 'never_checked',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS scheme_update_candidates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id INTEGER NOT NULL,
+  source_title TEXT NOT NULL,
+  source_url TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  summary TEXT,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK(status IN ('pending', 'reviewed', 'dismissed')),
+  detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY(source_id) REFERENCES scheme_monitor_sources(id)
+);

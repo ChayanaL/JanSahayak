@@ -246,7 +246,7 @@ export default function App() {
                   />
                 ) : (
                   <div className="w-full h-64 lg:h-full flex flex-col justify-center p-8 bg-[#EFECE6] text-[#1A1A18]">
-                    <p className="text-lg font-display font-semibold">JanSahayak — ಜನಸಹಾಯಕ</p>
+                    <p className="text-lg font-display font-semibold">Janasahayaka — ಜನಸಹಾಯಕ</p>
                     <p className="text-sm text-[#57534E] mt-2">
                       Central Government & Karnataka State Scheme Discovery
                     </p>

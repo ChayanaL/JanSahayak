@@ -520,7 +520,7 @@ export const EligibilityAndRecommend: React.FC<EligibilityAndRecommendProps> = (
               </p>
             </div>
             {evaluations.length > 0 && (
-              <div className="inline-flex items-center p-1 bg-white border border-[#E5E2DC] rounded-lg">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-[#E5E2DC] rounded-lg max-w-full">
                 {(
                   [
                     { id: 'all', en: 'All', kn: 'ಎಲ್ಲಾ' },

@@ -129,6 +129,22 @@ export class JanSahayakDB {
     this.db.exec('PRAGMA foreign_keys = ON;');
     const schemaSql = fs.readFileSync(SCHEMA_PATH, 'utf8');
     this.db.exec(schemaSql);
+    this.db.exec(`
+  CREATE TABLE IF NOT EXISTS scheme_monitor_candidates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    source_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    summary TEXT,
+    published_at TEXT,
+    government_level TEXT NOT NULL DEFAULT 'Central',
+    content_hash TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK(status IN ('pending', 'approved', 'rejected')),
+    detected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
   }
 
   seedIfEmpty(): number {
@@ -536,6 +552,66 @@ export class JanSahayakDB {
       nodes: Array.from(nodesMap.values()),
       edges,
     };
+  }
+
+    saveSchemeMonitorCandidates(
+    candidates: Array<{
+      sourceId: string;
+      sourceName: string;
+      title: string;
+      url: string;
+      summary: string;
+      publishedAt: string;
+      governmentLevel: string;
+      contentHash: string;
+    }>,
+  ): number {
+    const stmt = this.db.prepare(`
+      INSERT OR IGNORE INTO scheme_monitor_candidates
+      (source_id, source_name, title, url, summary, published_at,
+       government_level, content_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    let added = 0;
+
+    for (const candidate of candidates) {
+      const result = stmt.run(
+        candidate.sourceId,
+        candidate.sourceName,
+        candidate.title,
+        candidate.url,
+        candidate.summary,
+        candidate.publishedAt,
+        candidate.governmentLevel,
+        candidate.contentHash,
+      );
+
+      added += Number(result.changes);
+    }
+
+    return added;
+  }
+
+  getSchemeMonitorCandidates(status = 'pending'): unknown[] {
+    return this.db.prepare(`
+      SELECT * FROM scheme_monitor_candidates
+      WHERE status = ?
+      ORDER BY detected_at DESC
+    `).all(status);
+  }
+
+  updateSchemeMonitorCandidateStatus(
+    id: number,
+    status: 'approved' | 'rejected',
+  ): boolean {
+    const result = this.db.prepare(`
+      UPDATE scheme_monitor_candidates
+      SET status = ?
+      WHERE id = ? AND status = 'pending'
+    `).run(status, id);
+
+    return Number(result.changes) > 0;
   }
 
   close(): void {

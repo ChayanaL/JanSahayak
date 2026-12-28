@@ -4,6 +4,7 @@ import { t } from '../i18n/translations.ts';
 import { fetchSchemeDetail } from '../services/api.ts';
 import { speakText, stopSpeech } from '../services/voiceService.ts';
 import type { Language, Scheme } from '../types/scheme.ts';
+import { getSafeHttpUrl } from '../utils/url.ts';
 
 interface SchemeDetailModalProps {
   scheme: Scheme;
@@ -32,6 +33,14 @@ export const SchemeDetailModal: React.FC<SchemeDetailModalProps> = ({
     return () => stopSpeech();
   }, [scheme.id]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const title = language === 'kn' ? scheme.name_kn || scheme.name_en : scheme.name_en;
   const desc = language === 'kn' ? scheme.description_kn || scheme.description_en : scheme.description_en;
   const dept = language === 'kn' ? scheme.department_kn || scheme.department_en : scheme.department_en;
@@ -51,6 +60,8 @@ export const SchemeDetailModal: React.FC<SchemeDetailModalProps> = ({
   const warnings = language === 'kn' ? scheme.warnings_kn || scheme.warnings_en : scheme.warnings_en;
 
   const missingKannada = language === 'kn' && (!scheme.name_kn || !scheme.description_kn);
+  const safeApplicationUrl = getSafeHttpUrl(scheme.official_application_url);
+  const safeSourceUrl = getSafeHttpUrl(scheme.official_source_url);
 
   function readSchemeSummaryAloud() {
     setTtsError(null);
@@ -151,15 +162,21 @@ export const SchemeDetailModal: React.FC<SchemeDetailModalProps> = ({
           <p className="text-sm text-[#57534E] leading-relaxed">{eligibility}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#57534E] pt-1 font-mono tabular-nums">
             <span>
-              Age: {scheme.min_age ?? 'No min'} – {scheme.max_age ?? 'No max'}
+              {language === 'kn' ? 'ವಯಸ್ಸು:' : 'Age:'}{' '}
+              {scheme.min_age ?? (language === 'kn' ? 'ಕನಿಷ್ಠವಿಲ್ಲ' : 'No min')} –{' '}
+              {scheme.max_age ?? (language === 'kn' ? 'ಗರಿಷ್ಠವಿಲ್ಲ' : 'No max')}
             </span>
             <span>
-              Income Limit:{' '}
+              {language === 'kn' ? 'ಆದಾಯ ಮಿತಿ:' : 'Income Limit:'}{' '}
               {scheme.income_limit
                 ? `₹${scheme.income_limit.toLocaleString('en-IN')}/yr`
-                : 'See official exclusion criteria'}
+                : language === 'kn'
+                  ? 'ಅಧಿಕೃತ ನಿಯಮಗಳನ್ನು ನೋಡಿ'
+                  : 'See official exclusion criteria'}
             </span>
-            <span>States: {scheme.eligible_states.join(', ')}</span>
+            <span>
+              {language === 'kn' ? 'ರಾಜ್ಯಗಳು:' : 'States:'} {scheme.eligible_states.join(', ')}
+            </span>
           </div>
           {(scheme.income_note_en || scheme.missing_fields_note) && (
             <p className="text-xs text-[#B45309] mt-1">
@@ -229,24 +246,32 @@ export const SchemeDetailModal: React.FC<SchemeDetailModalProps> = ({
         {/* Official Links & Related Schemes */}
         <div className="border-t border-[#E5E2DC] pt-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <a
-              href={scheme.official_application_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#1E3A8A] text-white text-sm font-medium rounded-lg hover:bg-[#172D6B]"
-            >
-              <span>{copy.officialPortal}</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
-            <a
-              href={scheme.official_source_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#D6D3CD] text-[#1A1A18] text-sm font-medium rounded-lg hover:bg-[#F8F7F4]"
-            >
-              <span>{copy.officialSource}</span>
-              <ExternalLink className="w-4 h-4" />
-            </a>
+            {safeApplicationUrl ? (
+              <a
+                href={safeApplicationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#1E3A8A] text-white text-sm font-medium rounded-lg hover:bg-[#172D6B]"
+              >
+                <span>{copy.officialPortal}</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            ) : (
+              <span className="text-xs text-[#78716C]">{copy.officialLinkUnavailable}</span>
+            )}
+            {safeSourceUrl ? (
+              <a
+                href={safeSourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#D6D3CD] text-[#1A1A18] text-sm font-medium rounded-lg hover:bg-[#F8F7F4]"
+              >
+                <span>{copy.officialSource}</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            ) : (
+              <span className="text-xs text-[#78716C]">{copy.officialLinkUnavailable}</span>
+            )}
           </div>
 
           <p className="text-xs text-[#57534E]">

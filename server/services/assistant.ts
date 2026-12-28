@@ -4,7 +4,7 @@ import { evaluateSchemeEligibility } from './eligibility.ts';
 import { retrieveRelevantSchemes } from './retrieval.ts';
 
 const DISCLAIMER_EN =
-  'JanSahayak is an information-assistance tool based on verified database records, not a government authority. Final eligibility and benefit approval rest solely with the concerned government department.';
+  'Janasahayaka is an information-assistance tool based on verified database records, not a government authority. Final eligibility and benefit approval rest solely with the concerned government department.';
 const DISCLAIMER_KN =
   'ಜನಸಹಾಯಕವು ಪರಿಶೀಲಿಸಿದ ದತ್ತಾಂಶ ಆಧಾರಿತ ಮಾಹಿತಿ ಸಹಾಯಕ ವ್ಯವಸ್ಥೆಯಾಗಿದೆ, ಸರ್ಕಾರಿ ಪ್ರಾಧಿಕಾರವಲ್ಲ. ಅಂತಿಮ ಅರ್ಹತೆ ಮತ್ತು ಮಂಜೂರಾತಿಯನ್ನು ಸಂಬಂಧಪಟ್ಟ ಸರ್ಕಾರಿ ಇಲಾಖೆಯೇ ನಿರ್ಧರಿಸುತ್ತದೆ.';
 
@@ -215,7 +215,7 @@ async function tryGeminiGroundedSynthesis(
       contents: `Citizen question (${language}): "${query}"\nDetected intent: ${intent}\nVerified database schemes JSON:\n${JSON.stringify(groundedContext)}`,
       config: {
         systemInstruction:
-          'You are JanSahayak, a factual government scheme assistant for Central India and Karnataka schemes. STRICT GROUNDING RULE: Use ONLY the facts, numbers, URLs, and documents present in the provided Verified database schemes JSON. Never invent schemes, deadlines, rupee amounts, or links. If any detail is marked partial or requires portal verification, state that clearly. Keep answers concise (3-5 sentences), clear for rural citizens, and suitable to read aloud by text-to-speech. Provide both clear English (answer_en) and natural simple Kannada (answer_kn).',
+          'You are Janasahayaka, a factual government scheme assistant for Central India and Karnataka schemes. STRICT GROUNDING RULE: Use ONLY the facts, numbers, URLs, and documents present in the provided Verified database schemes JSON. Never invent schemes, deadlines, rupee amounts, or links. If any detail is marked partial or requires portal verification, state that clearly. Keep answers concise (3-5 sentences), clear for rural citizens, and suitable to read aloud by text-to-speech. Provide both clear English (answer_en) and natural simple Kannada (answer_kn).',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
@@ -254,7 +254,7 @@ export async function runAssistantQuery(params: {
   // Geographical scope guard: Central & Karnataka State only
   const otherState = detectOutOfScopeState(trimmed);
   if (otherState) {
-    const answer_en = `JanSahayak only covers Central Government schemes applicable across India and Karnataka State Government schemes. Schemes specific to ${otherState} are not included in this database.`;
+    const answer_en = `Janasahayaka only covers Central Government schemes applicable across India and Karnataka State Government schemes. Schemes specific to ${otherState} are not included in this database.`;
     const answer_kn = `ಜನಸಹಾಯಕವು ಭಾರತದಾದ್ಯಂತ ಅನ್ವಯಿಸುವ ಕೇಂದ್ರ ಸರ್ಕಾರದ ಯೋಜನೆಗಳು ಮತ್ತು ಕರ್ನಾಟಕ ರಾಜ್ಯ ಸರ್ಕಾರದ ಯೋಜನೆಗಳನ್ನು ಮಾತ್ರ ಒಳಗೊಂಡಿದೆ. ಇತರ ರಾಜ್ಯಗಳ ಯೋಜನೆಗಳು ಈ ದತ್ತಾಂಶದಲ್ಲಿಲ್ಲ.`;
     return {
       intent: 'out_of_scope_state',

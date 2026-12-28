@@ -1,33 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Download,
   Edit3,
+  ExternalLink,
+  Globe,
+  Loader2,
   Lock,
   LogOut,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   bootstrapAdmin,
+  checkMonitorSources,
   createAdminScheme,
   deleteAdminScheme,
   fetchAdminAuthStatus,
+  fetchMonitorSources,
+  fetchMonitorUpdates,
   importSchemesCsv,
   loginAdmin,
   logoutAdmin,
+  registerMonitorSource,
+  reviewMonitorUpdate,
   updateAdminScheme,
 } from '../services/api.ts';
 import type {
   GovernmentLevel,
   Language,
+  MonitorCheckResultItem,
+  MonitorSource,
+  MonitorUpdateCandidate,
   Scheme,
   SchemeCategory,
   SchemeInput,
   VerificationStatus,
 } from '../types/scheme.ts';
+import { getSafeHttpUrl } from '../utils/url.ts';
 
 interface AdminDashboardProps {
   language: Language;
@@ -85,6 +100,108 @@ const EMPTY_FORM: SchemeInput = {
   keywords: '',
 };
 
+const SOURCE_STATUS_CONFIG: Record<
+  string,
+  { labelEn: string; labelKn: string; badgeClass: string }
+> = {
+  changed: {
+    labelEn: 'Changed',
+    labelKn: 'ಬದಲಾಗಿದೆ',
+    badgeClass: 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]',
+  },
+  unchanged: {
+    labelEn: 'Unchanged',
+    labelKn: 'ಬದಲಾವಣೆ ಇಲ್ಲ',
+    badgeClass: 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D]',
+  },
+  error: {
+    labelEn: 'Error',
+    labelKn: 'ದೋಷ',
+    badgeClass: 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]',
+  },
+  never_checked: {
+    labelEn: 'Never Checked',
+    labelKn: 'ಪರಿಶೀಲಿಸಿಲ್ಲ',
+    badgeClass: 'bg-[#F8F7F4] border-[#D6D3CD] text-[#57534E]',
+  },
+};
+
+function formatMonitorTimestamp(value: string | null | undefined, emptyLabel = '—'): string {
+  if (!value) return emptyLabel;
+  const isoValue = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const parsed = new Date(isoValue);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+function isOfficialGovernmentHttpsUrl(rawUrl: string): { valid: boolean; normalized?: string } {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase();
+    const isGovDomain =
+      host === 'gov.in' ||
+      host.endsWith('.gov.in') ||
+      host === 'nic.in' ||
+      host.endsWith('.nic.in');
+    if (parsed.protocol !== 'https:' || !isGovDomain) {
+      return { valid: false };
+    }
+    return { valid: true, normalized: parsed.toString() };
+  } catch {
+    return { valid: false };
+  }
+}
+
+function summarizeMonitorCheck(
+  results: MonitorCheckResultItem[],
+  language: Language,
+): { type: 'ok' | 'err'; text: string } {
+  if (results.length === 0) {
+    return {
+      type: 'ok',
+      text:
+        language === 'kn'
+          ? 'ಪರಿಶೀಲನೆ ಪೂರ್ಣಗೊಂಡಿದೆ: ಯಾವುದೇ ಅಧಿಕೃತ ಮೂಲಗಳು ನೋಂದಾಯಿಸಲಾಗಿಲ್ಲ.'
+          : 'Check complete: no official sources are registered yet.',
+    };
+  }
+  const changed = results.filter((r) => r.status === 'changed').length;
+  const unchanged = results.filter((r) => r.status === 'unchanged').length;
+  const errors = results.filter((r) => r.status === 'error');
+  const errorDetail = errors
+    .map((e) => (e.message ? `${e.source} (${e.message})` : e.source))
+    .join('; ');
+
+  if (errors.length === results.length) {
+    return {
+      type: 'err',
+      text:
+        language === 'kn'
+          ? `ಅಧಿಕೃತ ಮೂಲಗಳ ಪರಿಶೀಲನೆ ವಿಫಲವಾಗಿದೆ: ${errorDetail}`
+          : `Failed to check official sources: ${errorDetail}`,
+    };
+  }
+  if (errors.length > 0) {
+    return {
+      type: 'err',
+      text:
+        language === 'kn'
+          ? `${results.length} ಮೂಲಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ (${changed} ಬದಲಾಗಿದೆ, ${unchanged} ಬದಲಾಗಿಲ್ಲ). ವಿಫಲಗೊಂಡವು: ${errorDetail}`
+          : `Checked ${results.length} source(s) (${changed} changed, ${unchanged} unchanged). Failed: ${errorDetail}`,
+    };
+  }
+  return {
+    type: 'ok',
+    text:
+      language === 'kn'
+        ? `${results.length} ಅಧಿಕೃತ ಮೂಲಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ: ${changed} ಬದಲಾಗಿದೆ, ${unchanged} ಬದಲಾಗಿಲ್ಲ.`
+        : `Checked ${results.length} official source(s): ${changed} changed, ${unchanged} unchanged.`,
+  };
+}
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   language,
   schemes,
@@ -120,11 +237,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     errors: Array<{ row: number; message: string }>;
   } | null>(null);
 
+  const [monitorSources, setMonitorSources] = useState<MonitorSource[]>([]);
+  const [monitorUpdates, setMonitorUpdates] = useState<MonitorUpdateCandidate[]>([]);
+  const [monitorLoading, setMonitorLoading] = useState(false);
+  const [monitorChecking, setMonitorChecking] = useState(false);
+  const [monitorRegistering, setMonitorRegistering] = useState(false);
+  const [newSourceName, setNewSourceName] = useState('');
+  const [newSourceUrl, setNewSourceUrl] = useState('');
+  const [reviewingUpdateId, setReviewingUpdateId] = useState<number | null>(null);
+  const [monitorMsg, setMonitorMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   useEffect(() => {
     fetchAdminAuthStatus()
       .then(setAuthStatus)
       .catch(() => setAuthStatus({ configured: true, needs_bootstrap: false, env_override: false }));
   }, []);
+
+  const loadMonitorData = useCallback(
+    async (authToken: string, options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setMonitorLoading(true);
+      }
+      try {
+        const [sourcesRes, updatesRes] = await Promise.all([
+          fetchMonitorSources(authToken),
+          fetchMonitorUpdates(authToken),
+        ]);
+        setMonitorSources(sourcesRes.sources);
+        setMonitorUpdates(updatesRes.updates);
+      } catch (err) {
+        setMonitorMsg({
+          type: 'err',
+          text: err instanceof Error ? err.message : 'Unable to load monitor data.',
+        });
+      } finally {
+        if (!options?.silent) {
+          setMonitorLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    void loadMonitorData(token);
+  }, [token, loadMonitorData]);
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -159,6 +317,138 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await logoutAdmin(token).catch(() => {});
     }
     setToken(null);
+    setMonitorSources([]);
+    setMonitorUpdates([]);
+    setMonitorMsg(null);
+    setMonitorLoading(false);
+    setMonitorChecking(false);
+    setMonitorRegistering(false);
+    setNewSourceName('');
+    setNewSourceUrl('');
+    setReviewingUpdateId(null);
+  }
+
+  async function handleRegisterMonitorSource(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || monitorRegistering) return;
+    setMonitorMsg(null);
+
+    const trimmedName = newSourceName.trim();
+    if (!trimmedName) {
+      setMonitorMsg({
+        type: 'err',
+        text:
+          language === 'kn'
+            ? 'ದಯವಿಟ್ಟು ಅಧಿಕೃತ ಮೂಲದ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.'
+            : 'Please enter a source name.',
+      });
+      return;
+    }
+
+    const urlCheck = isOfficialGovernmentHttpsUrl(newSourceUrl);
+    if (!urlCheck.valid || !urlCheck.normalized) {
+      setMonitorMsg({
+        type: 'err',
+        text:
+          language === 'kn'
+            ? 'ಕೇವಲ ಮಾನ್ಯವಾದ HTTPS ಸರ್ಕಾರಿ ಡೊಮೇನ್‌ಗಳಿಗೆ (.gov.in ಅಥವಾ .nic.in) ಮಾತ್ರ ಅನುಮತಿ ಇದೆ.'
+            : 'Only official HTTPS government domains (.gov.in or .nic.in) are allowed.',
+      });
+      return;
+    }
+
+    const alreadyRegistered = monitorSources.some((src) => {
+      try {
+        return new URL(src.source_url).toString() === urlCheck.normalized;
+      } catch {
+        return src.source_url.trim() === urlCheck.normalized;
+      }
+    });
+    if (alreadyRegistered) {
+      setMonitorMsg({
+        type: 'err',
+        text:
+          language === 'kn'
+            ? 'ಈ ಅಧಿಕೃತ ಮೂಲ URL ಈಗಾಗಲೇ ನೋಂದಾಯಿಸಲ್ಪಟ್ಟಿದೆ.'
+            : 'This official source URL is already registered.',
+      });
+      return;
+    }
+
+    setMonitorRegistering(true);
+    try {
+      await registerMonitorSource(token, {
+        source_name: trimmedName,
+        source_url: urlCheck.normalized,
+      });
+      setNewSourceName('');
+      setNewSourceUrl('');
+      await loadMonitorData(token, { silent: true });
+      setMonitorMsg({
+        type: 'ok',
+        text:
+          language === 'kn'
+            ? `ಅಧಿಕೃತ ಮೂಲ "${trimmedName}" ಅನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನೋಂದಾಯಿಸಲಾಗಿದೆ.`
+            : `Official source "${trimmedName}" registered successfully.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to register official source.';
+      const friendlyMessage = message.includes('UNIQUE constraint failed')
+        ? language === 'kn'
+          ? 'ಈ ಅಧಿಕೃತ ಮೂಲ URL ಈಗಾಗಲೇ ನೋಂದಾಯಿಸಲ್ಪಟ್ಟಿದೆ.'
+          : 'This official source URL is already registered.'
+        : message;
+      setMonitorMsg({ type: 'err', text: friendlyMessage });
+    } finally {
+      setMonitorRegistering(false);
+    }
+  }
+
+  async function handleCheckMonitorUpdates() {
+    if (!token || monitorChecking) return;
+    setMonitorChecking(true);
+    setMonitorMsg(null);
+    try {
+      const res = await checkMonitorSources(token);
+      const results = res.results;
+      setMonitorMsg(summarizeMonitorCheck(results, language));
+      await loadMonitorData(token, { silent: true });
+    } catch (err) {
+      setMonitorMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to check official sources.',
+      });
+    } finally {
+      setMonitorChecking(false);
+    }
+  }
+
+  async function handleReviewMonitorCandidate(id: number, status: 'reviewed' | 'dismissed') {
+    if (!token || reviewingUpdateId !== null) return;
+    setReviewingUpdateId(id);
+    setMonitorMsg(null);
+    try {
+      await reviewMonitorUpdate(token, id, status);
+      await loadMonitorData(token, { silent: true });
+      setMonitorMsg({
+        type: 'ok',
+        text:
+          status === 'reviewed'
+            ? language === 'kn'
+              ? 'ನವೀಕರಣವನ್ನು ಪರಿಶೀಲಿಸಲಾಗಿದೆ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ.'
+              : 'Update candidate marked as reviewed.'
+            : language === 'kn'
+              ? 'ನವೀಕರಣವನ್ನು ತಿರಸ್ಕರಿಸಲಾಗಿದೆ.'
+              : 'Update candidate dismissed.',
+      });
+    } catch (err) {
+      setMonitorMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update review status.',
+      });
+    } finally {
+      setReviewingUpdateId(null);
+    }
   }
 
   function openNewForm() {
@@ -690,6 +980,356 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </form>
       )}
+
+      {/* Scheme Update Monitor */}
+      <div className="bg-white border border-[#E5E2DC] rounded-xl p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E2DC] pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#1E3A8A]" />
+              <h3 className="text-base font-semibold text-[#1A1A18]">
+                {language === 'kn'
+                  ? 'ಯೋಜನೆ ನವೀಕರಣ ಮೇಲ್ವಿಚಾರಣೆ (Scheme Update Monitor)'
+                  : 'Scheme Update Monitor'}
+              </h3>
+            </div>
+            <p className="text-xs text-[#57534E]">
+              {language === 'kn'
+                ? 'ನೋಂದಾಯಿತ ಅಧಿಕೃತ ಸರ್ಕಾರಿ ಮೂಲಗಳಲ್ಲಿ ಬದಲಾವಣೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಬಾಕಿ ಇರುವ ನವೀಕರಣಗಳನ್ನು ವಿಮರ್ಶಿಸಿ.'
+                : 'Check registered official government sources for updates and review pending update candidates.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => token && void loadMonitorData(token)}
+              disabled={monitorLoading || monitorChecking || monitorRegistering}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#D6D3CD] text-[#1A1A18] text-xs font-medium rounded-lg hover:bg-[#F8F7F4] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${monitorLoading ? 'animate-spin' : ''}`} />
+              <span>{language === 'kn' ? 'ರಿಫ್ರೆಶ್' : 'Refresh'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCheckMonitorUpdates()}
+              disabled={monitorChecking || monitorLoading || monitorRegistering}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1E3A8A] text-white text-xs font-semibold rounded-lg hover:bg-[#172D6B] cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {monitorChecking ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {monitorChecking
+                  ? language === 'kn'
+                    ? 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ...'
+                    : 'Checking for Updates...'
+                  : language === 'kn'
+                    ? 'ನವೀಕರಣಗಳನ್ನು ಪರಿಶೀಲಿಸಿ'
+                    : 'Check for Updates'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {monitorMsg && (
+          <div
+            role={monitorMsg.type === 'err' ? 'alert' : 'status'}
+            className={`flex items-center gap-2 p-3.5 rounded-lg border text-xs ${
+              monitorMsg.type === 'ok'
+                ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+            }`}
+          >
+            {monitorMsg.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{monitorMsg.text}</span>
+          </div>
+        )}
+
+        {monitorLoading ? (
+          <div className="flex items-center gap-2 py-6 text-xs text-[#57534E]">
+            <Loader2 className="w-4 h-4 animate-spin text-[#1E3A8A]" />
+            <span>
+              {language === 'kn'
+                ? 'ಅಧಿಕೃತ ಮೂಲಗಳು ಮತ್ತು ನವೀಕರಣಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ...'
+                : 'Loading registered sources and pending updates...'}
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Register Official Source Form */}
+            <form
+              onSubmit={(e) => void handleRegisterMonitorSource(e)}
+              className="p-4 bg-[#F8F7F4]/70 border border-[#E5E2DC] rounded-lg space-y-3"
+            >
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-[#1A1A18]">
+                  {language === 'kn'
+                    ? 'ಅಧಿಕೃತ ಮೂಲವನ್ನು ನೋಂದಾಯಿಸಿ (Register Official Source)'
+                    : 'Register Official Source'}
+                </h4>
+                <p className="text-[11px] text-[#57534E] mt-0.5">
+                  {language === 'kn'
+                    ? 'ಕೇವಲ ಅಧಿಕೃತ HTTPS ಸರ್ಕಾರಿ ಜಾಲತಾಣಗಳಿಗೆ (.gov.in ಅಥವಾ .nic.in) ಮಾತ್ರ ಅನುಮತಿ ಇದೆ.'
+                    : 'Only official HTTPS government URLs (.gov.in or .nic.in) are accepted.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-5">
+                  <label
+                    htmlFor="monitor-source-name"
+                    className="block text-xs font-semibold text-[#1A1A18] mb-1"
+                  >
+                    {language === 'kn' ? 'ಮೂಲದ ಹೆಸರು *' : 'Source Name *'}
+                  </label>
+                  <input
+                    id="monitor-source-name"
+                    type="text"
+                    required
+                    value={newSourceName}
+                    onChange={(e) => setNewSourceName(e.target.value)}
+                    placeholder={
+                      language === 'kn'
+                        ? 'ಉದಾ: Press Information Bureau (PIB)'
+                        : 'e.g., Press Information Bureau (PIB)'
+                    }
+                    className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-[#D6D3CD] rounded-lg text-xs"
+                  />
+                </div>
+
+                <div className="md:col-span-5">
+                  <label
+                    htmlFor="monitor-source-url"
+                    className="block text-xs font-semibold text-[#1A1A18] mb-1"
+                  >
+                    {language === 'kn' ? 'ಅಧಿಕೃತ HTTPS URL *' : 'Official HTTPS URL *'}
+                  </label>
+                  <input
+                    id="monitor-source-url"
+                    type="url"
+                    required
+                    value={newSourceUrl}
+                    onChange={(e) => setNewSourceUrl(e.target.value)}
+                    placeholder="https://pib.gov.in/"
+                    className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-[#D6D3CD] rounded-lg text-xs font-mono"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <button
+                    type="submit"
+                    disabled={monitorRegistering || monitorChecking}
+                    className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#1A1A18] text-white text-xs font-semibold rounded-lg hover:bg-[#33332F] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  >
+                    {monitorRegistering ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {monitorRegistering
+                        ? language === 'kn'
+                          ? 'ನೋಂದಾಯಿಸಲಾಗುತ್ತಿದೆ...'
+                          : 'Registering...'
+                        : language === 'kn'
+                          ? 'ನೋಂದಾಯಿಸಿ'
+                          : 'Register Source'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {/* Registered Official Sources */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                  {language === 'kn' ? 'ನೋಂದಾಯಿತ ಅಧಿಕೃತ ಮೂಲಗಳು' : 'Registered Official Sources'}
+                </h4>
+                <span className="text-xs font-mono tabular-nums text-[#57534E]">
+                  {monitorSources.length}
+                </span>
+              </div>
+
+              {monitorSources.length === 0 ? (
+                <div className="p-4 bg-[#F8F7F4] border border-[#E5E2DC] rounded-lg text-xs text-[#57534E]">
+                  {language === 'kn'
+                    ? 'ಇನ್ನೂ ಯಾವುದೇ ಅಧಿಕೃತ ಮೂಲಗಳನ್ನು ನೋಂದಾಯಿಸಲಾಗಿಲ್ಲ.'
+                    : 'No official sources registered.'}
+                </div>
+              ) : (
+                <div className="border border-[#E5E2DC] rounded-lg overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F8F7F4] border-b border-[#E5E2DC] text-[#57534E]">
+                      <tr>
+                        <th className="px-4 py-2.5 font-semibold">
+                          {language === 'kn' ? 'ಮೂಲದ ಹೆಸರು' : 'Source'}
+                        </th>
+                        <th className="px-4 py-2.5 font-semibold">
+                          {language === 'kn' ? 'ಸ್ಥಿತಿ' : 'Status'}
+                        </th>
+                        <th className="px-4 py-2.5 font-semibold">
+                          {language === 'kn' ? 'ಕೊನೆಯ ಪರಿಶೀಲನೆ' : 'Last Checked'}
+                        </th>
+                        <th className="px-4 py-2.5 font-semibold">
+                          {language === 'kn' ? 'ಕೊನೆಯ ಬದಲಾವಣೆ' : 'Last Changed'}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F1EFEA]">
+                      {monitorSources.map((src) => {
+                        const statusCfg =
+                          SOURCE_STATUS_CONFIG[src.last_status] ??
+                          SOURCE_STATUS_CONFIG.never_checked;
+                        const safeSourceUrl = getSafeHttpUrl(src.source_url);
+                        return (
+                          <tr key={src.id} className="hover:bg-[#F8F7F4]/60">
+                            <td className="px-4 py-2.5">
+                              <div className="font-medium text-[#1A1A18]">{src.source_name}</div>
+                              {safeSourceUrl ? (
+                                <a
+                                  href={safeSourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] text-[#1E3A8A] hover:underline break-all mt-0.5"
+                                >
+                                  <span>{safeSourceUrl}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              ) : (
+                                <span className="text-[11px] text-[#57534E] break-all">
+                                  {src.source_url}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-medium ${statusCfg.badgeClass}`}
+                              >
+                                {language === 'kn' ? statusCfg.labelKn : statusCfg.labelEn}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono tabular-nums text-[#57534E] whitespace-nowrap">
+                              {formatMonitorTimestamp(
+                                src.last_checked_at,
+                                language === 'kn' ? 'ಇಲ್ಲ' : 'Never',
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono tabular-nums text-[#57534E] whitespace-nowrap">
+                              {formatMonitorTimestamp(src.last_changed_at)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Pending Update Candidates */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+                  {language === 'kn' ? 'ಬಾಕಿ ಇರುವ ನವೀಕರಣ ಅಭ್ಯರ್ಥಿಗಳು' : 'Pending Update Candidates'}
+                </h4>
+                <span className="text-xs font-mono tabular-nums text-[#57534E]">
+                  {monitorUpdates.length}
+                </span>
+              </div>
+
+              {monitorUpdates.length === 0 ? (
+                <div className="p-4 bg-[#F8F7F4] border border-[#E5E2DC] rounded-lg text-xs text-[#57534E]">
+                  {language === 'kn'
+                    ? 'ವಿಮರ್ಶೆಗೆ ಬಾಕಿ ಇರುವ ನವೀಕರಣಗಳಿಲ್ಲ.'
+                    : 'No pending update candidates to review.'}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {monitorUpdates.map((candidate) => {
+                    const safeUrl = getSafeHttpUrl(candidate.source_url);
+                    const isBusy = reviewingUpdateId === candidate.id;
+                    return (
+                      <div
+                        key={candidate.id}
+                        className="p-4 bg-[#F8F7F4]/70 border border-[#E5E2DC] rounded-lg space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white border border-[#D6D3CD] text-[11px] font-medium text-[#1A1A18]">
+                                {candidate.source_name}
+                              </span>
+                              <span className="text-[11px] font-mono tabular-nums text-[#57534E]">
+                                {formatMonitorTimestamp(candidate.detected_at)}
+                              </span>
+                            </div>
+                            <h5 className="text-sm font-semibold text-[#1A1A18]">
+                              {candidate.source_title}
+                            </h5>
+                            {safeUrl && (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-[#1E3A8A] hover:underline break-all"
+                              >
+                                <span>{safeUrl}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy || monitorChecking}
+                              onClick={() => void handleReviewMonitorCandidate(candidate.id, 'reviewed')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D] text-xs font-semibold rounded-lg hover:bg-[#DCFCE7] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {language === 'kn' ? 'ಪರಿಶೀಲಿಸಲಾಗಿದೆ' : 'Mark Reviewed'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || monitorChecking}
+                              onClick={() => void handleReviewMonitorCandidate(candidate.id, 'dismissed')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-[#D6D3CD] text-[#991B1B] text-xs font-semibold rounded-lg hover:bg-[#FEF2F2] hover:border-[#FECACA] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>{language === 'kn' ? 'ತಿರಸ್ಕರಿಸಿ' : 'Dismiss'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {candidate.summary && (
+                          <p className="text-xs text-[#57534E] leading-relaxed line-clamp-3">
+                            {candidate.summary}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Scheme Records Table */}
       <div className="bg-white border border-[#E5E2DC] rounded-xl overflow-hidden">
